@@ -221,3 +221,26 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Project data
+data/
+raw_data/
+*.csv
+*.parquet
+*.delta
+
+# Credentials and local configuration
+.env
+.env.*
+.databrickscfg
+.databricks/
+secrets/
+
+# Local development
+.vscode/
+.venv/
+__pycache__/
+
+# Operating system files
+.DS_Store
+Thumbs.db
