@@ -20,3 +20,11 @@ print("Property Data Quality Platform - Environment Ready")
 
 # MAGIC %sql
 # MAGIC SHOW SCHEMAS IN workspace;
+
+# COMMAND ----------
+
+# MAGIC %sql
+# MAGIC CREATE SCHEMA IF NOT EXISTS workspace.property_reference;
+
+# COMMAND ----------
+

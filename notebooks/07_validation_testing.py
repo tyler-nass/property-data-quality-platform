@@ -256,3 +256,17 @@ print("Controlled test results saved.")
 
 # COMMAND ----------
 
+# MAGIC %sql
+# MAGIC SELECT
+# MAGIC     COUNT(*) AS total_tests,
+# MAGIC     COUNT_IF(test_status = 'PASS') AS tests_passed,
+# MAGIC     COUNT_IF(test_status = 'FAIL') AS tests_failed,
+# MAGIC     ROUND(
+# MAGIC         100.0 * COUNT_IF(test_status = 'PASS')
+# MAGIC         / NULLIF(COUNT(*), 0),
+# MAGIC         2
+# MAGIC     ) AS test_pass_rate_pct
+# MAGIC FROM workspace.property_gold.validation_test_results;
+
+# COMMAND ----------
+
