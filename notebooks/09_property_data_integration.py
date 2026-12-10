@@ -25,6 +25,15 @@
 
 # COMMAND ----------
 
+# MAGIC %md
+# MAGIC ## Assessor standardization and grain
+# MAGIC
+# MAGIC Require one nonnull assessor row per taxlot for this snapshot.
+
+# COMMAND ----------
+
+# Load both sources
+# Read standardized GIS and minimized assessor Bronze; establish separate source row counts.
 from pyspark.sql import functions as F
 
 df_gis = spark.table(
@@ -43,6 +52,9 @@ print(
 
 # COMMAND ----------
 
+# Standardize assessor fields
+# Mapping dictionary drives trim and rename; replace blank strings with null and uppercase city.
+# Keys and ZIP remain strings; no fuzzy matching.
 column_mapping = {
     "TaxLot": "taxlot_id",
     "City": "city",
@@ -84,6 +96,9 @@ df_assessor_silver.printSchema()
 
 # COMMAND ----------
 
+# Enforce assessor grain
+# Require row preservation, unique nonnull taxlot IDs and no missing keys. A future multi-account
+# source would require revised grain logic.
 assessor_stats = (
     df_assessor_silver.agg(
         F.count("*").alias("total_records"),
@@ -123,6 +138,9 @@ display(
 
 # COMMAND ----------
 
+# Publish assessor Silver
+# Overwrite Delta table and read back to reconcile count; unlike original GIS Silver, this is a
+# replacement snapshot.
 assessor_silver_table = (
     "workspace.property_silver.assessor_accounts"
 )
@@ -142,6 +160,9 @@ print("PASS: Assessor Silver table saved.")
 
 # COMMAND ----------
 
+# Inspect joint missingness
+# Boolean groupings reveal co-occurrence of missing MA, SA and NH fields; no business
+# interpretation of these codes without definitions.
 display(
     df_assessor_silver
     .groupBy(
@@ -155,6 +176,16 @@ display(
 
 # COMMAND ----------
 
+# MAGIC %md
+# MAGIC ## Integration and reconciliation
+# MAGIC
+# MAGIC Aggregate GIS features before joining to retain both source populations without fanout.
+
+# COMMAND ----------
+
+# Aggregate GIS to taxlot grain
+# Exclude null IDs, then count features and distinct object/map IDs per key. Keep multiplicity as
+# metadata rather than dropping feature records; later assertion catches excluded rows.
 df_gis_summary = (
     df_gis
     .filter(F.col("taxlot_id").isNotNull())
@@ -186,6 +217,10 @@ display(
 
 # COMMAND ----------
 
+# Integrate at common grain
+# Assessor uniqueness allows one row per key with count=1. Full outer join retains all nonnull
+# keys; fill only numeric counts with zero; classify matched, GIS only and assessor only. Multiple
+# GIS features remain flagged.
 df_assessor_summary = (
     df_assessor_silver.select(
         "taxlot_id",
@@ -251,6 +286,9 @@ display(
 
 # COMMAND ----------
 
+# Reconcile both source populations
+# Assert one output row per distinct key and sums of source-count columns equal original row
+# totals. Source records are accounted for, not all attributes copied into Gold.
 integration_stats = (
     df_integration.agg(
         F.count("*").alias("integrated_rows"),
@@ -299,6 +337,8 @@ print("PASS: Assessor record reconciliation.")
 
 # COMMAND ----------
 
+# Publish integration snapshot
+# Overwrite the Gold Delta table at one row per taxlot key.
 (
     df_integration.write
     .format("delta")
@@ -312,7 +352,17 @@ print("Gold property integration table saved.")
 
 # COMMAND ----------
 
+# MAGIC %md
+# MAGIC ## Operational coverage views
+# MAGIC
+# MAGIC Report directional match rates and locality exceptions using explicitly defined denominators.
+
+# COMMAND ----------
+
 # MAGIC %sql
+# MAGIC -- Define coverage KPIs
+# MAGIC -- CTE counts keys and sums source rows; NULLIF guards ratios. GIS and assessor match rates use
+# MAGIC -- different denominators; total source rows is not distinct properties.
 # MAGIC CREATE OR REPLACE VIEW
 # MAGIC workspace.property_gold.v_integration_overview AS
 # MAGIC
@@ -375,12 +425,16 @@ print("Gold property integration table saved.")
 # COMMAND ----------
 
 # MAGIC %sql
+# MAGIC -- Inspect overview
+# MAGIC -- Check totals, match rates and source counts against reconciliation evidence.
 # MAGIC SELECT *
 # MAGIC FROM workspace.property_gold.v_integration_overview;
 
 # COMMAND ----------
 
 # MAGIC %sql
+# MAGIC -- Define match-status view
+# MAGIC -- Group integration keys into three mutually exclusive categories; use for coverage chart.
 # MAGIC CREATE OR REPLACE VIEW
 # MAGIC workspace.property_gold.v_integration_status AS
 # MAGIC
@@ -395,6 +449,9 @@ print("Gold property integration table saved.")
 # COMMAND ----------
 
 # MAGIC %sql
+# MAGIC -- Define exception worklist
+# MAGIC -- Filter unmatched keys and retain limited contextual fields for review; unmatched is not
+# MAGIC -- automatically a defect.
 # MAGIC CREATE OR REPLACE VIEW
 # MAGIC workspace.property_gold.v_integration_exceptions AS
 # MAGIC
@@ -413,6 +470,8 @@ print("Gold property integration table saved.")
 # COMMAND ----------
 
 # MAGIC %sql
+# MAGIC -- Inspect unmatched categories
+# MAGIC -- Count the exception groups; reconcile to overview unmatched total.
 # MAGIC SELECT
 # MAGIC     match_status,
 # MAGIC     COUNT(*) AS exception_count
@@ -424,6 +483,9 @@ print("Gold property integration table saved.")
 # COMMAND ----------
 
 # MAGIC %sql
+# MAGIC -- Define locality coverage
+# MAGIC -- Restrict denominator to assessor-present keys, group missing city as NOT POPULATED; GIS-only
+# MAGIC -- keys have no assessor city and are excluded.
 # MAGIC CREATE OR REPLACE VIEW
 # MAGIC workspace.property_gold.v_integration_by_city AS
 # MAGIC
@@ -453,6 +515,9 @@ print("Gold property integration table saved.")
 # COMMAND ----------
 
 # MAGIC %sql
+# MAGIC -- Inspect locality coverage
+# MAGIC -- Sort unmatched counts descending to target follow-up; compare volume and rates rather than rate
+# MAGIC -- alone.
 # MAGIC SELECT *
 # MAGIC FROM workspace.property_gold.v_integration_by_city
 # MAGIC ORDER BY unmatched_taxlots DESC;

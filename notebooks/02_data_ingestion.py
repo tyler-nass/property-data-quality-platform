@@ -26,23 +26,40 @@
 
 # COMMAND ----------
 
+# MAGIC %md
+# MAGIC ## Landing storage
+# MAGIC
+# MAGIC Upload exactly one GIS CSV into the configured volume. This notebook expects a static source
+# MAGIC snapshot.
+
+# COMMAND ----------
+
 # MAGIC %sql
+# MAGIC -- Create landing volume
+# MAGIC -- A managed volume holds files rather than relational tables; the GIS CSV is staged here.
 # MAGIC CREATE VOLUME IF NOT EXISTS
 # MAGIC     workspace.property_bronze.source_files;
 
 # COMMAND ----------
 
 # MAGIC %sql
+# MAGIC -- Verify storage
+# MAGIC -- SHOW VOLUMES confirms the landing location exists.
 # MAGIC SHOW VOLUMES IN workspace.property_bronze;
 
 # COMMAND ----------
 
+# Inspect landing files
+# dbutils.fs.ls returns file metadata; display lets you check filenames before reading.
 source_path = "/Volumes/workspace/property_bronze/source_files/"
 
 display(dbutils.fs.ls(source_path))
 
 # COMMAND ----------
 
+# Select a single CSV
+# List comprehension filters case-insensitively; assert prevents silently selecting an ambiguous
+# input.
 csv_files = [
     file.path
     for file in dbutils.fs.ls(source_path)
@@ -57,6 +74,16 @@ print(f"Source file: {file_path}")
 
 # COMMAND ----------
 
+# MAGIC %md
+# MAGIC ## Read and profile the source
+# MAGIC
+# MAGIC Preserve source identifiers as text before profiling and transformation.
+
+# COMMAND ----------
+
+# Read raw GIS data
+# header uses first row as names; inferSchema=false preserves strings and leading zeros; FAILFAST
+# rejects malformed CSV records when evaluated. Spark reads lazily.
 df_raw = (
     spark.read
     .format("csv")
@@ -70,10 +97,15 @@ print("Source data loaded successfully.")
 
 # COMMAND ----------
 
+# Inspect schema
+# printSchema displays field names, types and nullability; verify raw identifiers remain strings.
 df_raw.printSchema()
 
 # COMMAND ----------
 
+# Establish source counts
+# count triggers computation; len(columns) is metadata. This establishes the reconciliation
+# denominator.
 raw_row_count = df_raw.count()
 raw_column_count = len(df_raw.columns)
 
@@ -82,11 +114,17 @@ print(f"Total columns: {raw_column_count:,}")
 
 # COMMAND ----------
 
+# Inventory fields
+# enumerate gives a numbered list for identifying candidate keys and sensitive or irrelevant
+# columns.
 for i, column in enumerate(df_raw.columns, start=1):
     print(f"{i}. {column}")
 
 # COMMAND ----------
 
+# Count missing values
+# agg evaluates conditional counts for every field; when returns null for nonmissing values and
+# count ignores null. Backticks protect unusual column names... THEN 1 END).
 from pyspark.sql import functions as F
 
 profile_df = df_raw.agg(
@@ -106,6 +144,9 @@ display(profile_df)
 
 # COMMAND ----------
 
+# Calculate completeness
+# first/asDict brings a single aggregate row to Python, not the full dataset; build one output row
+# per field, guard empty input and sort lowest completeness first.
 null_counts = profile_df.first().asDict()
 
 profile_results = [
@@ -137,6 +178,17 @@ display(df_profile.orderBy("completeness_pct"))
 
 # COMMAND ----------
 
+# MAGIC %md
+# MAGIC ## Persist and reconcile
+# MAGIC
+# MAGIC Retain existing Bronze data on rerun. Validate the persisted row count against the selected
+# MAGIC input.
+
+# COMMAND ----------
+
+# Persist Bronze snapshot
+# Delta stores the raw DataFrame; existing tables are deliberately preserved. This is not an
+# incremental refresh or proof of identical content.
 bronze_table = "workspace.property_bronze.taxlots_raw"
 
 if spark.catalog.tableExists(bronze_table):
@@ -155,6 +207,9 @@ else:
 
 # COMMAND ----------
 
+# Reconcile persisted source
+# Read the table back and assert equal row counts. Equal counts detect loss or inflation but
+# cannot prove identical records.
 bronze_row_count = spark.table(bronze_table).count()
 
 print(f"Source records: {raw_row_count:,}")
@@ -170,6 +225,8 @@ print("PASS: Source and Bronze record counts reconcile.")
 # COMMAND ----------
 
 # MAGIC %sql
+# MAGIC -- Independently inspect persisted count
+# MAGIC -- SQL COUNT(*) checks the stored table, rather than the in-memory DataFrame.
 # MAGIC SELECT COUNT(*) AS total_records
 # MAGIC FROM workspace.property_bronze.taxlots_raw;
 

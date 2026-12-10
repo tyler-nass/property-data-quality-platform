@@ -25,6 +25,16 @@
 
 # COMMAND ----------
 
+# MAGIC %md
+# MAGIC ## Controlled fixtures
+# MAGIC
+# MAGIC Use synthetic records and existing predicates; no changes to source property rows.
+
+# COMMAND ----------
+
+# Load saved rules
+# collect transfers the small rule catalog to the driver; collect is limited to the small
+# configuration table.
 from pyspark.sql import functions as F
 
 df_rules = spark.table(
@@ -37,6 +47,9 @@ print(f"Validation rules loaded: {len(rules)}")
 
 # COMMAND ----------
 
+# Define valid synthetic control
+# Dictionary supplies known-good fields and precomputed frequency counts; it does not represent a
+# real property.
 baseline = {
     "object_id": 1,
     "taxlot_id": "171221AA13100",
@@ -59,6 +72,9 @@ print("Synthetic baseline record configured.")
 
 # COMMAND ----------
 
+# Define expected scenarios
+# Each tuple overrides baseline fields and names expected failing rule IDs; a valid control checks
+# false positives. Frequency tests inject counts rather than execute grouping joins.
 test_cases = [
 
     ("T000", "Valid control", {}, []),
@@ -116,6 +132,9 @@ print(f"Test scenarios configured: {len(test_cases)}")
 
 # COMMAND ----------
 
+# Generate synthetic rows
+# Copy baseline before updating so each test is independent; createDataFrame infers a schema from
+# the small fixture collection.
 test_records = []
 
 for test_id, description, changes, expected in test_cases:
@@ -137,6 +156,17 @@ display(df_test)
 
 # COMMAND ----------
 
+# MAGIC %md
+# MAGIC ## Compare and persist evidence
+# MAGIC
+# MAGIC Require exact expected-versus-actual rule sets and retain test results in a dedicated Gold
+# MAGIC table.
+
+# COMMAND ----------
+
+# Compare expected versus actual
+# Reuse persisted predicates, coalesce unknown to false, filter null rule IDs and sort arrays
+# before equality so ordering does not affect verdict.
 test_expressions = [
 
     F.when(
@@ -186,6 +216,9 @@ display(
 
 # COMMAND ----------
 
+# Summarize and enforce acceptance
+# Count PASS/FAIL, calculate percentage and assert no failures; this validates selected
+# predicates, not full end-to-end ingestion or formal business UAT.
 df_test_summary = df_test_results.agg(
 
     F.count("*").alias("total_tests"),
@@ -230,6 +263,9 @@ print("PASS: All controlled test scenarios passed.")
 
 # COMMAND ----------
 
+# Persist test evidence
+# Select test ID, description, expected and actual rules and status; overwrite only dedicated Gold
+# test results, not source records.
 (
     df_test_results.select(
         "test_id",
@@ -257,6 +293,9 @@ print("Controlled test results saved.")
 # COMMAND ----------
 
 # MAGIC %sql
+# MAGIC -- Inspect persisted results
+# MAGIC -- SQL COUNT_IF counts results per status and computes the test pass rate; distinguish scenario
+# MAGIC -- pass rate from source quality pass rate.
 # MAGIC SELECT
 # MAGIC     COUNT(*) AS total_tests,
 # MAGIC     COUNT_IF(test_status = 'PASS') AS tests_passed,
