@@ -26,16 +26,22 @@
 # COMMAND ----------
 
 # MAGIC %sql
+# MAGIC -- STUDY 1: Create separate assessor landing volume
+# MAGIC -- Keeps independent source files distinct from GIS inputs.
 # MAGIC CREATE VOLUME IF NOT EXISTS
 # MAGIC     workspace.property_bronze.assessor_source_files;
 
 # COMMAND ----------
 
 # MAGIC %sql
+# MAGIC -- STUDY 2: Verify landing volume
+# MAGIC -- SHOW VOLUMES checks the storage namespace.
 # MAGIC SHOW VOLUMES IN workspace.property_bronze;
 
 # COMMAND ----------
 
+# STUDY 3: Inspect assessor files
+# List file metadata before reading.
 source_path = (
     "/Volumes/workspace/property_bronze/"
     "assessor_source_files/"
@@ -45,6 +51,8 @@ display(dbutils.fs.ls(source_path))
 
 # COMMAND ----------
 
+# STUDY 4: Select one assessor CSV
+# Assert exactly one matching file; avoid accidental ingestion of multiple snapshots.
 csv_files = [
     file.path
     for file in dbutils.fs.ls(source_path)
@@ -61,6 +69,10 @@ print(f"Source file: {file_path}")
 
 # COMMAND ----------
 
+# STUDY 5: Read and minimize assessor data
+# Read strings to preserve identifiers; validate required approved columns and select only those
+# needed. Exclude street address components before persisting Bronze; raw uploaded file still
+# exists in the volume. Count and assert nonempty and row preservation.
 from pyspark.sql import functions as F
 
 df_assessor_source = (
@@ -128,10 +140,14 @@ print("PASS: Data minimization and record reconciliation.")
 
 # COMMAND ----------
 
+# STUDY 6: Inspect retained field types
+# Confirm all selected raw fields and types before profiling.
 df_assessor_raw.printSchema()
 
 # COMMAND ----------
 
+# STUDY 7: Inventory retained columns
+# Number field names to make the allowlist visible.
 for i, column in enumerate(
     df_assessor_raw.columns,
     start=1
@@ -140,6 +156,9 @@ for i, column in enumerate(
 
 # COMMAND ----------
 
+# STUDY 8: Profile completeness
+# Conditional counts treat null and trimmed blanks as missing; convert single aggregate to
+# field-level rows and sort by missing count.
 profile_counts = df_assessor_raw.agg(
     *[
         F.count(
@@ -187,6 +206,9 @@ display(
 
 # COMMAND ----------
 
+# STUDY 9: Find candidate taxlot field
+# Normalize column names for discovery, then require exactly one candidate. This is schema-name
+# matching, not fuzzy property matching.
 taxlot_candidates = [
     c for c in df_assessor_raw.columns
     if c.lower().replace("_", "").replace(" ", "")
@@ -205,6 +227,8 @@ print(f"Selected join candidate: {taxlot_column}")
 
 # COMMAND ----------
 
+# STUDY 10: Profile key population and uniqueness
+# Trim and null empty IDs; compare rows, distinct nonnull IDs and missing IDs.
 df_assessor_keys = df_assessor_raw.select(
     F.trim(
         F.col(f"`{taxlot_column}`")
@@ -228,6 +252,8 @@ display(
 
 # COMMAND ----------
 
+# STUDY 11: Inspect identifier lengths
+# GROUP BY observed widths; compare against GIS format before joining.
 display(
     df_assessor_keys
     .withColumn(
@@ -241,6 +267,9 @@ display(
 
 # COMMAND ----------
 
+# STUDY 12: Inspect account-key frequency
+# Group nonnull keys and then group by frequency; establishes whether assessor grain is one or
+# many rows per key.
 df_assessor_frequency = (
     df_assessor_keys
     .filter(F.col("taxlot_id").isNotNull())
@@ -261,6 +290,9 @@ display(
 
 # COMMAND ----------
 
+# STUDY 13: Build distinct key sets
+# Select, filter nulls and distinct on each side to compare identifier coverage without row
+# multiplication.
 df_gis = spark.table(
     "workspace.property_silver.taxlots"
 )
@@ -283,6 +315,9 @@ print(f"Distinct assessor tax lots: {assessor_keys.count():,}")
 
 # COMMAND ----------
 
+# STUDY 14: Compare coverage both directions
+# Inner join gives overlap; left anti joins return unmatched keys from each source. Alteryx Join
+# J/L/R. Divide overlap by each source key count separately, not by sum of source rows.
 matched_keys = gis_keys.join(
     assessor_keys,
     on="taxlot_id",
@@ -325,6 +360,9 @@ if assessor_key_count:
 
 # COMMAND ----------
 
+# STUDY 15: Reconcile key partitions
+# Matched plus left-only must equal GIS keys; matched plus right-only must equal assessor keys.
+# This proves counts partition, not that property attributes agree.
 assert (
     matched_count + gis_only_count
     == gis_key_count
@@ -340,6 +378,9 @@ print("PASS: Assessor key reconciliation.")
 
 # COMMAND ----------
 
+# STUDY 16: Persist minimized Bronze
+# Keep existing assessor table if present; read back and assert count equals current source.
+# Count alone cannot detect stale same-sized snapshot.
 assessor_bronze_table = (
     "workspace.property_bronze.assessor_accounts_raw"
 )

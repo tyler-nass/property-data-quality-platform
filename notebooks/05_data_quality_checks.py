@@ -33,6 +33,8 @@
 
 # COMMAND ----------
 
+# STUDY 1: Set validation denominator
+# Load Silver and count rows; every configured rule is applied to this population.
 from pyspark.sql import functions as F
 
 silver_table = "workspace.property_silver.taxlots"
@@ -45,6 +47,9 @@ print(f"Records available for validation: {total_records:,}")
 
 # COMMAND ----------
 
+# STUDY 2: Investigate repeated tax lots
+# Aggregate counts and distinct objects/maps/references plus area extrema to distinguish
+# potentially legitimate multiple GIS features.
 df_taxlot_counts = (
     df_silver
     .groupBy("taxlot_id")
@@ -71,6 +76,9 @@ display(
 
 # COMMAND ----------
 
+# STUDY 3: Inspect repeated-key detail
+# Inner join returns feature rows associated with repeated nonnull taxlot keys; preserves
+# details for human review. Alteryx: Join J output.
 df_repeated_records = (
     df_silver
     .join(
@@ -92,6 +100,9 @@ display(df_repeated_records)
 
 # COMMAND ----------
 
+# STUDY 4: Enrich with key frequencies
+# Two grouped count tables each have one row per key; left joins retain input rows and attach
+# counts. Null keys do not match with ordinary equality; assert protects grain.
 df_object_counts = (
     df_silver
     .groupBy("object_id")
@@ -126,6 +137,10 @@ print("PASS: Validation dataset preserves record count.")
 
 # COMMAND ----------
 
+# STUDY 5: Define rule catalog
+# Each tuple stores ID, dimension, severity, description and SQL pass predicate. Lengths are
+# provisional; MAPSUP absence is informational; finite positive numeric checks reject NaN and
+# infinity.
 rules = [
     ("DQ001", "Completeness", "Critical",
      "OBJECTID populated",
@@ -202,6 +217,9 @@ print(f"Validation rules configured: {len(rules)}")
 
 # COMMAND ----------
 
+# STUDY 6: Evaluate all predicates
+# F.expr compiles SQL strings, coalesce treats unknown as false, when converts pass/fail into
+# 0/1 and sum counts failures. One aggregate returns all rule totals; checks = rows times rules.
 validation_expressions = [
     F.sum(
         F.when(
@@ -233,6 +251,10 @@ print(
 
 # COMMAND ----------
 
+# STUDY 7: Build rule metrics
+# Calculate passed = total minus flagged; PASS means zero flags, otherwise REVIEW even for
+# informational rules. Explicit schema and timestamp support reporting; empty input is not
+# guarded here.
 quality_results = []
 
 for rule_id, dimension, severity, description, condition in rules:
@@ -288,6 +310,9 @@ display(df_quality_metrics.orderBy("rule_id"))
 
 # COMMAND ----------
 
+# STUDY 8: Materialize exception detail
+# For each failing rule create a struct; array collects candidates, explode expands to one row
+# per record-rule failure, filter removes null entries. Alteryx: Transpose + Filter.
 exception_rules = [
     F.when(
         ~F.coalesce(
@@ -337,6 +362,9 @@ display(
 
 # COMMAND ----------
 
+# STUDY 9: Reconcile rule totals to detail
+# Sum flagged counts and compare with exploded rows. Distinct object IDs are not necessarily
+# distinct source rows; null object IDs form one distinct group here.
 total_rule_exceptions = (
     df_quality_metrics
     .agg(F.sum("flagged_records"))
@@ -364,6 +392,9 @@ print("PASS: Exception counts reconcile.")
 
 # COMMAND ----------
 
+# STUDY 10: Publish Gold outputs
+# Loop through named DataFrames and overwrite Delta tables. Latest snapshot replaces previous
+# results; not historical trend storage.
 gold_tables = {
     "workspace.property_gold.data_quality_metrics":
         df_quality_metrics,
@@ -386,6 +417,9 @@ for table_name, dataframe in gold_tables.items():
 # COMMAND ----------
 
 # MAGIC %sql
+# MAGIC -- STUDY 11: Summarize dimensions
+# MAGIC -- GROUP BY dimension rolls up rule counts and exception occurrences; rules passed is not the
+# MAGIC -- number of records passed.
 # MAGIC SELECT
 # MAGIC     quality_dimension,
 # MAGIC     COUNT(*) AS rules_evaluated,
@@ -401,6 +435,9 @@ for table_name, dataframe in gold_tables.items():
 # COMMAND ----------
 
 # MAGIC %sql
+# MAGIC -- STUDY 12: Summarize overall checks
+# MAGIC -- Sum per-rule denominators and outcomes; critical exceptions are a subset. Overall pass rate is
+# MAGIC -- per check, not per property.
 # MAGIC SELECT
 # MAGIC     MAX(total_records) AS records_evaluated,
 # MAGIC     COUNT(*) AS rules_evaluated,
@@ -423,6 +460,9 @@ for table_name, dataframe in gold_tables.items():
 
 # COMMAND ----------
 
+# STUDY 13: Persist rule configuration
+# Explicit schema preserves SQL predicates for reuse by synthetic tests. This is a saved
+# catalog, not a fully externalized rule engine: rules are authored above.
 df_rule_config = spark.createDataFrame(
     rules,
     """

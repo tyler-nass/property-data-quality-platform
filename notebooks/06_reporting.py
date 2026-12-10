@@ -27,6 +27,10 @@
 # COMMAND ----------
 
 # MAGIC %sql
+# MAGIC -- STUDY 1: Build quality overview view
+# MAGIC -- Four one-row CTEs aggregate quality, Silver, exceptions and Bronze; CROSS JOIN combines them
+# MAGIC -- without row multiplication because each is scalar. CASE checks reconciliation and NULLIF
+# MAGIC -- prevents zero denominator. COUNT DISTINCT ignores null IDs.
 # MAGIC CREATE OR REPLACE VIEW
 # MAGIC workspace.property_gold.v_quality_overview AS
 # MAGIC
@@ -119,12 +123,17 @@
 # COMMAND ----------
 
 # MAGIC %sql
+# MAGIC -- STUDY 2: Inspect overview
+# MAGIC -- SELECT from the view to verify KPI values and reconciliation flags before dashboard use.
 # MAGIC SELECT *
 # MAGIC FROM workspace.property_gold.v_quality_overview;
 
 # COMMAND ----------
 
 # MAGIC %sql
+# MAGIC -- STUDY 3: Build severity summary
+# MAGIC -- Aggregate rule counts and failure occurrences by severity to prioritize investigation; not
+# MAGIC -- unique impacted properties.
 # MAGIC CREATE OR REPLACE VIEW
 # MAGIC workspace.property_gold.v_exceptions_by_severity AS
 # MAGIC
@@ -145,12 +154,16 @@
 # COMMAND ----------
 
 # MAGIC %sql
+# MAGIC -- STUDY 4: Inspect severity output
+# MAGIC -- Verify categories and totals before visualization.
 # MAGIC SELECT *
 # MAGIC FROM workspace.property_gold.v_exceptions_by_severity;
 
 # COMMAND ----------
 
 # MAGIC %sql
+# MAGIC -- STUDY 5: Build rule-status summary
+# MAGIC -- Count rules by PASS/REVIEW; a single flag can make an entire rule REVIEW.
 # MAGIC CREATE OR REPLACE VIEW
 # MAGIC workspace.property_gold.v_rule_status AS
 # MAGIC
@@ -165,12 +178,17 @@
 # COMMAND ----------
 
 # MAGIC %sql
+# MAGIC -- STUDY 6: Inspect rule status
+# MAGIC -- Check that totals equal configured rules.
 # MAGIC SELECT *
 # MAGIC FROM workspace.property_gold.v_rule_status;
 
 # COMMAND ----------
 
 # MAGIC %sql
+# MAGIC -- STUDY 7: Build repeated-key view
+# MAGIC -- GROUP BY/HAVING identifies multi-feature keys; area ratio compares largest to smallest
+# MAGIC -- measurement, not validated parcel area.
 # MAGIC CREATE OR REPLACE VIEW
 # MAGIC workspace.property_gold.v_repeated_taxlots AS
 # MAGIC
@@ -197,6 +215,8 @@
 # COMMAND ----------
 
 # MAGIC %sql
+# MAGIC -- STUDY 8: Inspect repeated keys
+# MAGIC -- Sort highest ratios first for triage; no confirmed defect inferred.
 # MAGIC SELECT *
 # MAGIC FROM workspace.property_gold.v_repeated_taxlots
 # MAGIC ORDER BY area_ratio DESC;

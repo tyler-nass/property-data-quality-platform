@@ -20,6 +20,8 @@
 
 # COMMAND ----------
 
+# STUDY 1: Load Bronze and inspect grain
+# spark.table references persisted data; count and schema establish baseline volume and fields.
 from pyspark.sql import functions as F
 
 bronze_table = "workspace.property_bronze.taxlots_raw"
@@ -34,6 +36,9 @@ df_bronze.printSchema()
 
 # COMMAND ----------
 
+# STUDY 2: Compare candidate identifiers
+# COUNT DISTINCT excludes nulls; compare total rows with OBJECTID, TAXLOT, MAPNUMBER and DIAL
+# cardinalities. Distinctness is not proof of business-key meaning.
 display(
     df_bronze.agg(
         F.count("*").alias("total_records"),
@@ -54,6 +59,9 @@ display(
 
 # COMMAND ----------
 
+# STUDY 3: Profile repeated tax lots
+# GROUP BY and count identify keys with multiple features; filter after aggregation is SQL
+# HAVING. Do not deduplicate automatically.
 df_duplicate_taxlots = (
     df_bronze
     .groupBy("TAXLOT")
@@ -73,6 +81,9 @@ display(df_duplicate_taxlots.limit(20))
 
 # COMMAND ----------
 
+# STUDY 4: Profile repeated object identifiers
+# Grouping includes null as a group; multiple rows per object deserve review. Alteryx: Summarize
+# + Filter.
 df_duplicate_objectids = (
     df_bronze
     .groupBy("OBJECTID")
@@ -89,6 +100,9 @@ display(df_duplicate_objectids.limit(20))
 
 # COMMAND ----------
 
+# STUDY 5: Profile identifier widths
+# trim and length reveal observed formats; min/max and distinct lengths are evidence for
+# provisional rules, not authoritative specifications. Each loop triggers a small aggregate.
 identifier_columns = [
     "TAXLOT",
     "TOWNSHIP",
@@ -143,6 +157,9 @@ display(df_length_profile)
 
 # COMMAND ----------
 
+# STUDY 6: Inspect township distribution
+# Group and sort counts to spot unusual frequencies or missing groups; not a geographic validity
+# test.
 display(
     df_bronze
     .groupBy("TOWNSHIP")
@@ -152,6 +169,8 @@ display(
 
 # COMMAND ----------
 
+# STUDY 7: Inspect section distribution
+# Group by section and sort labels; useful for spotting unexpected categories.
 display(
     df_bronze
     .groupBy("SECTION")
@@ -161,6 +180,9 @@ display(
 
 # COMMAND ----------
 
+# STUDY 8: Probe numeric conversion
+# try_cast converts invalid strings to null instead of raising a cast error; count null and
+# nonpositive measurements separately. NaN/infinity require additional checks in notebook 05.
 df_numeric_test = (
     df_bronze
     .withColumn(
@@ -204,6 +226,9 @@ display(
 
 # COMMAND ----------
 
+# STUDY 9: Inspect measurement distribution
+# summary computes counts, extrema and approximate percentiles; check outliers without assuming
+# units or coordinate reference system.
 display(
     df_numeric_test.select(
         "area_numeric",

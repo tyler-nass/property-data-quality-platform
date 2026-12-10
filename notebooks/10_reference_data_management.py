@@ -18,6 +18,9 @@
 # COMMAND ----------
 
 # MAGIC %sql
+# MAGIC -- STUDY 1: Create governed mapping table
+# MAGIC -- Delta lookup stores source value, canonical label, rationale and evidence description
+# MAGIC -- separately from property facts. No uniqueness constraint is declared.
 # MAGIC CREATE TABLE IF NOT EXISTS
 # MAGIC workspace.property_reference.city_mapping (
 # MAGIC     source_city STRING,
@@ -30,6 +33,9 @@
 # COMMAND ----------
 
 # MAGIC %sql
+# MAGIC -- STUDY 2: Upsert documented abbreviation
+# MAGIC -- MERGE updates an existing exact key or inserts it; avoids repeated inserts on normal reruns.
+# MAGIC -- Evidence_source records a description, not independently verified evidence or formal approval.
 # MAGIC MERGE INTO workspace.property_reference.city_mapping AS target
 # MAGIC
 # MAGIC USING (
@@ -50,6 +56,9 @@
 # COMMAND ----------
 
 # MAGIC %sql
+# MAGIC -- STUDY 3: Apply mapping without modifying source
+# MAGIC -- LEFT JOIN retains properties, COALESCE falls back to original city; flag mapped versus
+# MAGIC -- unchanged. A duplicate lookup key could multiply rows.
 # MAGIC CREATE OR REPLACE VIEW
 # MAGIC workspace.property_gold.v_property_integration_standardized AS
 # MAGIC
@@ -75,6 +84,9 @@
 # COMMAND ----------
 
 # MAGIC %sql
+# MAGIC -- STUDY 4: Inspect mapping impact
+# MAGIC -- Group mapped old/new labels and count keys; use to verify expected impact rather than changing
+# MAGIC -- raw values.
 # MAGIC SELECT
 # MAGIC     city AS original_city,
 # MAGIC     city_standardized,
@@ -93,6 +105,9 @@
 # COMMAND ----------
 
 # MAGIC %sql
+# MAGIC -- STUDY 5: Reconcile row preservation
+# MAGIC -- Compare base and standardized view counts; CASE reports PASS/FAIL but does not abort
+# MAGIC -- execution. Production should enforce unique mapping keys and fail the pipeline on mismatch.
 # MAGIC SELECT
 # MAGIC
 # MAGIC     (SELECT COUNT(*)
@@ -117,6 +132,9 @@
 # COMMAND ----------
 
 # MAGIC %sql
+# MAGIC -- STUDY 6: Update city reporting view
+# MAGIC -- Replace prior locality aggregation with standardized city; still restrict to assessor-present
+# MAGIC -- keys and preserve missing category.
 # MAGIC CREATE OR REPLACE VIEW
 # MAGIC workspace.property_gold.v_integration_by_city AS
 # MAGIC
@@ -152,6 +170,8 @@
 # COMMAND ----------
 
 # MAGIC %sql
+# MAGIC -- STUDY 7: Inspect standardized aggregation
+# MAGIC -- Sort by assessor key volume; compare mapped counts and coverage with the pre-mapping view.
 # MAGIC SELECT *
 # MAGIC FROM workspace.property_gold.v_integration_by_city
 # MAGIC ORDER BY assessor_taxlots DESC;
