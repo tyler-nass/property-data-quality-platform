@@ -18,7 +18,15 @@
 
 # COMMAND ----------
 
-# STUDY 1: Read raw table
+# MAGIC %md
+# MAGIC ## Standardization contract
+# MAGIC
+# MAGIC Retain the source row grain; normalize names, strings, and measurement types without
+# MAGIC deduplicating.
+
+# COMMAND ----------
+
+# Read raw table
 # The persisted Bronze table is the input; no mutation of source records.
 from pyspark.sql import functions as F
 
@@ -28,9 +36,9 @@ df_bronze = spark.table(
 
 # COMMAND ----------
 
-# STUDY 2: Standardize schema
+# Standardize schema
 # select/alias rename fields, trim identifiers without losing leading zeros, try_cast numeric
-# fields, replace empty strings with null. Alteryx: Select + Formula + Data Cleansing.
+# fields, replace empty strings with null.
 df_silver = df_bronze.select(
 
     F.expr("try_cast(OBJECTID AS BIGINT)")
@@ -80,7 +88,7 @@ df_silver.printSchema()
 
 # COMMAND ----------
 
-# STUDY 3: Reconcile transformation counts
+# Reconcile transformation counts
 # The projection should preserve every row; assert prevents downstream use after unexpected row
 # loss or expansion.
 bronze_count = df_bronze.count()
@@ -98,7 +106,7 @@ print("PASS: Bronze and Silver counts reconcile.")
 
 # COMMAND ----------
 
-# STUDY 4: Inspect cast failures and missingness
+# Inspect cast failures and missingness
 # Conditional counts capture nulls after casting; cannot distinguish originally missing values
 # from invalid strings without comparing Bronze.
 display(
@@ -125,7 +133,14 @@ display(
 
 # COMMAND ----------
 
-# STUDY 5: Persist Silver
+# MAGIC %md
+# MAGIC ## Persistence and verification
+# MAGIC
+# MAGIC Preserve an existing GIS Silver table; this is not a refresh workflow.
+
+# COMMAND ----------
+
+# Persist Silver
 # Delta table holds standardized data. Existing table is preserved, so rerunning with changed
 # input is not a full refresh.
 silver_table = "workspace.property_silver.taxlots"
@@ -149,7 +164,7 @@ else:
 # COMMAND ----------
 
 # MAGIC %sql
-# MAGIC -- STUDY 6: Validate persisted Silver
+# MAGIC -- Validate persisted Silver
 # MAGIC -- SQL counts distinct keys and measurement range; this is a sanity check, not full validation.
 # MAGIC SELECT
 # MAGIC     COUNT(*) AS total_records,
